@@ -3,7 +3,7 @@
 # check the comment in the JaCoCoPreMain.java and CachingInstructionsBuilder.java
 # and update the internal_xxxxxx hash included in the imports in LenientCoverageTransformer.java and JaCoCoPreMain.java.
 jacoco = "0.8.16"
-logback = "1.6.6"
+logback = "1.6.8"
 retrofit = "3.0.0"
 okhttp = "5.5.1"
 mockito = "5.25.0"
