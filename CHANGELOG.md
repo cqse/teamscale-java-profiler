@@ -5,6 +5,7 @@ We use [semantic versioning](http://semver.org/):
 - PATCH version when you make backwards compatible bug fixes.
 
 # Next version
+- [fix] _agent_: A configured dump `interval` smaller than 1h is now applied only once and then raised to 1h to prevent excessive uploads that can overwhelm Teamscale. A warning is logged at startup when this happens.
 
 # 41.0.0
 - [breaking] _agent_, _report-generator_, _teamscale-client_, _tia-client_: The minimum required Java version is now Java 11. For the agent, this is the Java version of the profiled application.
