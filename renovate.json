@@ -36,6 +36,13 @@
       "enabled": true
     },
     {
+      "description": "JGit 8 requires Java 25, but the Gradle and Maven plugins compile against Java 17",
+      "matchPackageNames": [
+        "org.eclipse.jgit:*"
+      ],
+      "allowedVersions": "< 8"
+    },
+    {
       "description": "This and the following rules keep the runtime dependencies of the profiler on the version lines known to run on Java 11. Raise a limit only after checking that the next line still supports Java 11.",
       "matchPackageNames": [
         "ch.qos.logback:*"
