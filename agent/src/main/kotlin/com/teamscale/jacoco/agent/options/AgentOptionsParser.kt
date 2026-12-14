@@ -39,11 +39,8 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 	private val teamscaleConfig = TeamscaleConfig(logger, filePatternResolver)
 	private val collectedErrors = mutableListOf<Exception>()
 
-	/** The ID of the profiler configuration whose options the parser reads right now. Null between those reads. */
-	private var profilerConfigurationIdBeingRead: String? = null
-
-	/** The interval the options held before the profiler configuration in Teamscale applied. */
-	private var ownDumpIntervalInMinutes: Int? = null
+	/** Whether the parser reads the options of the profiler configuration in Teamscale right now. */
+	private var isReadingProfilerConfiguration = false
 
 	/**
 	 * Throw the first collected exception, if present.
@@ -86,9 +83,10 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 		// might need them to connect to Teamscale
 		putTeamscaleProxyOptionsIntoSystemProperties(options)
 
+		val ownDumpIntervalInMinutes = options.dumpIntervalInMinutes
 		handleConfigId(options)
 		handleConfigFile(options)
-		logDumpIntervalOverride(options)
+		logDumpIntervalOverride(options, ownDumpIntervalInMinutes)
 
 		val validator = options.validator
 		if (!validator.isValid) {
@@ -102,17 +100,16 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 	 * Logs at info level that the profiler configuration in Teamscale replaced the agent's own interval. Logs nothing
 	 * if it set the same interval, or if a later source set the interval again.
 	 */
-	private fun logDumpIntervalOverride(options: AgentOptions) {
+	private fun logDumpIntervalOverride(options: AgentOptions, ownDumpIntervalInMinutes: Int) {
 		val profilerConfigurationId = options.dumpIntervalProfilerConfigurationId ?: return
-		val ownInterval = ownDumpIntervalInMinutes
-		if (ownInterval == null || ownInterval == options.dumpIntervalInMinutes) {
+		if (ownDumpIntervalInMinutes == options.dumpIntervalInMinutes) {
 			return
 		}
 
 		logger.info(
 			"The profiler configuration $profilerConfigurationId in Teamscale sets" +
 					" interval=${options.dumpIntervalInMinutes}. This overrides the agent's own interval of" +
-					" $ownInterval minutes."
+					" $ownDumpIntervalInMinutes minutes."
 		)
 	}
 
@@ -270,7 +267,7 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 			}
 			"interval" -> {
 				options.dumpIntervalInMinutes = parseInt(key, value)
-				options.dumpIntervalProfilerConfigurationId = profilerConfigurationIdBeingRead
+				options.isDumpIntervalFromProfilerConfiguration = isReadingProfilerConfiguration
 				return true
 			}
 			"validate-ssl" -> {
@@ -416,13 +413,9 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 				AgentOptions.obfuscateAccessToken(configuration.profilerConfiguration!!.configurationOptions)
 			}"
 		)
-		ownDumpIntervalInMinutes = options.dumpIntervalInMinutes
-		profilerConfigurationIdBeingRead = options.teamscaleServer.configId
-		try {
-			readConfigFromString(options, configuration.profilerConfiguration!!.configurationOptions)
-		} finally {
-			profilerConfigurationIdBeingRead = null
-		}
+		isReadingProfilerConfiguration = true
+		readConfigFromString(options, configuration.profilerConfiguration!!.configurationOptions)
+		isReadingProfilerConfiguration = false
 	}
 
 	/**

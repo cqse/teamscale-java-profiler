@@ -123,9 +123,13 @@ open class AgentOptions(private val logger: ILogger) {
 	@JvmField
 	var dumpIntervalInMinutes = 480
 
-	/** The ID of the profiler configuration in Teamscale that set [dumpIntervalInMinutes]. Null if another source set it. */
+	/** Whether the profiler configuration in Teamscale set [dumpIntervalInMinutes], rather than another source. */
 	@JvmField
-	var dumpIntervalProfilerConfigurationId: String? = null
+	var isDumpIntervalFromProfilerConfiguration = false
+
+	/** The ID of the profiler configuration in Teamscale that set [dumpIntervalInMinutes]. Null if another source set it. */
+	val dumpIntervalProfilerConfigurationId
+		get() = teamscaleServer.configId.takeIf { isDumpIntervalFromProfilerConfiguration }
 
 	/** Whether to dump coverage when the JVM shuts down. */
 	@JvmField
