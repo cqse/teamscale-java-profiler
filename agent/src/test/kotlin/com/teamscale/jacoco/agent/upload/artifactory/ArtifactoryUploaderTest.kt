@@ -11,6 +11,8 @@ import okhttp3.mockwebserver.MockResponse
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.TimeUnit
@@ -55,22 +57,14 @@ class ArtifactoryUploaderTest : UploadTestBase() {
 		Assertions.assertThat(Files.notExists(Paths.get(coverageFile.toString()))).isEqualTo(true)
 	}
 
-	@Test
-	fun reportsSuccessfulUpload() {
-		mockWebServer!!.enqueue(MockResponse().setResponseCode(200))
+	@ParameterizedTest
+	@CsvSource("200, true", "400, false")
+	fun reportsWhetherArtifactoryAcceptedUpload(responseCode: Int, isAccepted: Boolean) {
+		mockWebServer!!.enqueue(MockResponse().setResponseCode(responseCode))
 
 		Assertions.assertThat(uploader!!.upload(coverageFile!!))
-			.`as`("An upload that Artifactory accepted should count as an upload")
-			.isTrue()
-	}
-
-	@Test
-	fun reportsFailedUpload() {
-		mockWebServer!!.enqueue(MockResponse().setResponseCode(400))
-
-		Assertions.assertThat(uploader!!.upload(coverageFile!!))
-			.`as`("An upload that Artifactory rejected should not count as an upload")
-			.isFalse()
+			.`as`("Only an upload that Artifactory accepted should count as an upload")
+			.isEqualTo(isAccepted)
 	}
 
 	private fun generateBasicArtifactoryConfig(serverUrl: HttpUrl?): ArtifactoryConfig {

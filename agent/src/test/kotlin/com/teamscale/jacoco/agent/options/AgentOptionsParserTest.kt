@@ -17,7 +17,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -196,7 +196,7 @@ class AgentOptionsParserTest {
 		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
 			.`as`("The profiler configuration should still count as the source of the interval")
 			.isEqualTo("my-config")
-		verify(logger, never()).info(any())
+		verifyNoIntervalOverrideLogged()
 	}
 
 	@Test
@@ -206,7 +206,7 @@ class AgentOptionsParserTest {
 		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
 			.`as`("An interval from the command line should not be attributed to the profiler configuration")
 			.isNull()
-		verify(logger, never()).info(any())
+		verifyNoIntervalOverrideLogged()
 	}
 
 	@Test
@@ -222,7 +222,22 @@ class AgentOptionsParserTest {
 		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
 			.`as`("An interval from the config file should not be attributed to the profiler configuration")
 			.isNull()
-		verify(logger, never()).info(any())
+		verifyNoIntervalOverrideLogged()
+	}
+
+	@Test
+	fun attributesNoIntervalToConfigFileThatProfilerConfigurationNames(@TempDir tempDir: Path) {
+		val configFileWithInterval = tempDir.resolve("agent.properties")
+		configFileWithInterval.writeText("interval=2")
+
+		val options = parseWithProfilerConfiguration("config-file=$configFileWithInterval", "interval=5")
+
+		Assertions.assertThat(options.dumpIntervalInMinutes)
+			.`as`("The interval of the config file that the profiler configuration names should apply")
+			.isEqualTo(2)
+		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
+			.`as`("An interval from a local config file should not be attributed to the profiler configuration")
+			.isNull()
 	}
 
 	@Test
@@ -434,6 +449,10 @@ class AgentOptionsParserTest {
 				"teamscale-project=p,teamscale-partition=p,teamscale-user=user2"
 			).teamscaleServer.userName
 		).isEqualTo("user2")
+	}
+
+	private fun verifyNoIntervalOverrideLogged() {
+		verify(logger, never()).info(argThat { contains("overrides the agent's own interval") })
 	}
 
 	/**

@@ -7,21 +7,23 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
 class DumpIntervalGuardTest {
-	@Test
-	fun keepsShortUploadIntervalUntilFirstSuccessfulUpload() {
-		val guard = DumpIntervalGuard(1, isUploading = true)
+	@ParameterizedTest
+	@ValueSource(ints = [1, 59])
+	fun keepsShortUploadIntervalUntilFirstSuccessfulUpload(intervalInMinutes: Int) {
+		val guard = DumpIntervalGuard(intervalInMinutes, isUploading = true)
 
 		assertThat(guard.isShortUploadInterval)
-			.`as`("An interval of one minute for an agent that uploads should count as short")
+			.`as`("An interval below one hour for an agent that uploads should count as short")
 			.isTrue()
 		assertThat(guard.dumpIntervalInMinutes)
 			.`as`("An agent that has not uploaded yet should keep its short interval")
-			.isEqualTo(1)
+			.isEqualTo(intervalInMinutes)
 	}
 
-	@Test
-	fun raisesShortUploadIntervalToOneHourAfterFirstSuccessfulUpload() {
-		val guard = DumpIntervalGuard(1, isUploading = true)
+	@ParameterizedTest
+	@ValueSource(ints = [1, 59])
+	fun raisesShortUploadIntervalToOneHourAfterFirstSuccessfulUpload(intervalInMinutes: Int) {
+		val guard = DumpIntervalGuard(intervalInMinutes, isUploading = true)
 
 		val hasRaised = guard.raiseAfterSuccessfulUpload()
 

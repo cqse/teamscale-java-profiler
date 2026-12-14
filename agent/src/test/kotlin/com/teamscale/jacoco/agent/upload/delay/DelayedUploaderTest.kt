@@ -12,6 +12,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.ZonedDateTime
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.stream.Collectors
@@ -114,7 +115,9 @@ class DelayedUploaderTest {
 	@ValueSource(booleans = [true, false])
 	fun reportsResultOfWrappedUploaderOnceCommitIsKnown(hasWrappedUploaderUploaded: Boolean, @TempDir outputPath: Path) {
 		val coverageFile = CoverageFile(Files.createFile(outputPath.resolve("jacoco-1.xml")).toFile())
-		val store = DelayedUploader<String>(outputPath) { _ -> StubUploader(hasWrappedUploaderUploaded) }
+		val store = DelayedUploader<String>(outputPath, Executor { it.run() }) { _ ->
+			StubUploader(hasWrappedUploaderUploaded)
+		}
 
 		store.setCommitAndTriggerAsynchronousUpload("a2afb54566aaa")
 

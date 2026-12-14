@@ -10,18 +10,27 @@ import java.nio.file.Paths
 import kotlin.io.path.readLines
 
 /**
- * Runs the agent with an interval of one minute and forces a dump that uploads to our [TeamscaleMockServer]. Checks
- * that the agent warns about the short interval and raises it after the successful upload.
+ * Runs the agent with an interval of one minute against our [TeamscaleMockServer]. Forces a dump that the server
+ * rejects, then one that it accepts. Checks that the agent warns about the short interval and raises it only after
+ * the accepted upload.
  */
 class DumpIntervalTooShortSystemTest {
 	@Test
 	fun appliesShortIntervalUntilFirstSuccessfulUpload() {
 		System.setProperty("org.eclipse.jetty.util.log.class", "org.eclipse.jetty.util.log.StdErrLog")
 		System.setProperty("org.eclipse.jetty.LEVEL", "OFF")
-		TeamscaleMockServer(SystemTestUtils.TEAMSCALE_PORT)
-			.withAuthentication("fake", "fake")
+		val teamscaleMockServer = TeamscaleMockServer(SystemTestUtils.TEAMSCALE_PORT)
+			.withAuthentication("other-user", "other-token")
 			.acceptingReportUploads()
 
+		SystemUnderTest().foo()
+		dumpCoverage(SystemTestUtils.AGENT_PORT)
+
+		assertThat(LOG_FILE.readLines())
+			.`as`("An upload that the server rejected should keep the short interval")
+			.noneMatch { it.contains(INCREASE_MESSAGE) }
+
+		teamscaleMockServer.withAuthentication("fake", "fake")
 		SystemUnderTest().foo()
 		dumpCoverage(SystemTestUtils.AGENT_PORT)
 
@@ -32,10 +41,12 @@ class DumpIntervalTooShortSystemTest {
 			.allMatch { it.contains("WARN") }
 		assertThat(log)
 			.`as`("The first successful upload should raise the interval to one hour")
-			.anyMatch { it.contains("INFO") && it.contains("Increased the coverage dump interval from 1 to 60 minutes.") }
+			.anyMatch { it.contains("INFO") && it.contains(INCREASE_MESSAGE) }
 	}
 
 	companion object {
 		private val LOG_FILE = Paths.get("logTest").resolve("logs").resolve("teamscale-jacoco-agent.log")
+
+		private const val INCREASE_MESSAGE = "Increased the coverage dump interval from 1 to 60 minutes."
 	}
 }

@@ -7,7 +7,8 @@ import com.teamscale.jacoco.agent.upload.UploadTestBase
 import okhttp3.mockwebserver.MockResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class TeamscaleUploaderTest : UploadTestBase() {
 	@BeforeEach
@@ -22,21 +23,13 @@ class TeamscaleUploaderTest : UploadTestBase() {
 		uploader = TeamscaleUploader(server, EReportFormat.JACOCO)
 	}
 
-	@Test
-	fun reportsSuccessfulUpload() {
-		mockWebServer!!.enqueue(MockResponse().setResponseCode(200))
+	@ParameterizedTest
+	@CsvSource("200, true", "400, false")
+	fun reportsWhetherTeamscaleAcceptedUpload(responseCode: Int, isAccepted: Boolean) {
+		mockWebServer!!.enqueue(MockResponse().setResponseCode(responseCode))
 
 		assertThat(uploader!!.upload(coverageFile!!))
-			.`as`("An upload that Teamscale accepted should count as an upload")
-			.isTrue()
-	}
-
-	@Test
-	fun reportsFailedUpload() {
-		mockWebServer!!.enqueue(MockResponse().setResponseCode(400))
-
-		assertThat(uploader!!.upload(coverageFile!!))
-			.`as`("An upload that Teamscale rejected should not count as an upload")
-			.isFalse()
+			.`as`("Only an upload that Teamscale accepted should count as an upload")
+			.isEqualTo(isAccepted)
 	}
 }

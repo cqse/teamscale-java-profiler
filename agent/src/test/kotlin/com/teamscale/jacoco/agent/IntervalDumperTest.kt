@@ -18,9 +18,8 @@ class IntervalDumperTest {
 	@Test
 	fun schedulesDumpsAtConfiguredShortInterval() {
 		var dumpCount = 0
-		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) { dumpCount++ }
+		startedDumper { dumpCount++ }
 
-		dumper.start()
 		scheduler.activeSchedules.single().action()
 
 		assertThat(scheduler.activeSchedules.map { it.period })
@@ -31,17 +30,14 @@ class IntervalDumperTest {
 
 	@Test
 	fun warnsAtStartAboutShortUploadInterval() {
-		IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}.start()
+		startedDumper()
 
-		verify(logger).warn(
-			"You configured an interval smaller than 1h. This causes excessive amounts of data to be sent to the" +
-					" server. This interval applies until the first successful upload, then the interval increases to 1h."
-		)
+		verify(logger).warn(SHORT_INTERVAL_WARNING)
 	}
 
 	@Test
 	fun logsLongIntervalAtStartWithoutWarning() {
-		IntervalDumper(480, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}.start()
+		startedDumper(intervalInMinutes = 480)
 
 		verify(logger).info("Dumping every 480 minutes.")
 		verify(logger, never()).warn(any<String>())
@@ -49,36 +45,32 @@ class IntervalDumperTest {
 
 	@Test
 	fun reschedulesEveryHourAfterFirstSuccessfulUpload() {
-		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}
-		dumper.start()
+		val dumper = startedDumper()
 
 		dumper.recordSuccessfulUpload()
 
 		assertThat(scheduler.activeSchedules.map { it.period })
 			.`as`("The first successful upload should replace the short schedule by an hourly one")
 			.containsExactly(60.minutes)
-		verify(logger).info("Increased the coverage dump interval from 1 to 60 minutes.")
+		verify(logger).info(INCREASE_MESSAGE)
 	}
 
 	@Test
 	fun warnsThatTeamscaleStillShowsShortIntervalAfterIncrease() {
-		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = "my-config", logger, scheduler) {}
-		dumper.start()
+		val dumper = startedDumper(profilerConfigurationId = "my-config")
 
 		dumper.recordSuccessfulUpload()
 
 		verify(logger).warn(
-			"Increased the coverage dump interval from 1 to 60 minutes. The profiler configuration my-config in" +
-					" Teamscale still sets interval=1. Set it to 60 or more there so that Teamscale shows the interval" +
-					" the agent uses."
+			"$INCREASE_MESSAGE The profiler configuration my-config in Teamscale still sets interval=1." +
+					" Set it to 60 or more there so that Teamscale shows the interval the agent uses."
 		)
-		verify(logger, never()).info("Increased the coverage dump interval from 1 to 60 minutes.")
+		verify(logger, never()).info(INCREASE_MESSAGE)
 	}
 
 	@Test
 	fun keepsHourlyScheduleAfterLaterUploads() {
-		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}
-		dumper.start()
+		val dumper = startedDumper()
 
 		dumper.recordSuccessfulUpload()
 		dumper.recordSuccessfulUpload()
@@ -90,8 +82,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun keepsScheduleOfAgentThatOnlyWritesToLocalDisk() {
-		val dumper = IntervalDumper(1, isUploading = false, profilerConfigurationId = null, logger, scheduler) {}
-		dumper.start()
+		val dumper = startedDumper(isUploading = false)
 
 		dumper.recordSuccessfulUpload()
 
@@ -103,8 +94,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun neitherReschedulesNorLogsIncreaseAfterStop() {
-		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}
-		dumper.start()
+		val dumper = startedDumper()
 
 		dumper.stop()
 		dumper.recordSuccessfulUpload()
@@ -113,8 +103,16 @@ class IntervalDumperTest {
 		assertThat(scheduler.schedules)
 			.`as`("An upload by the dump at shutdown should not schedule again")
 			.hasSize(1)
-		verify(logger, never()).info("Increased the coverage dump interval from 1 to 60 minutes.")
+		verify(logger, never()).info(INCREASE_MESSAGE)
 	}
+
+	/** Creates a dumper on [scheduler] that logs to [logger], and starts it. */
+	private fun startedDumper(
+		intervalInMinutes: Int = 1,
+		isUploading: Boolean = true,
+		profilerConfigurationId: String? = null,
+		dump: () -> Unit = {}
+	) = IntervalDumper(intervalInMinutes, isUploading, profilerConfigurationId, logger, scheduler, dump).apply { start() }
 
 	private class FakeScheduler : PeriodicScheduler {
 		/** Every schedule made, in order, the cancelled ones included. */
@@ -148,5 +146,13 @@ class IntervalDumperTest {
 			/** Whether the function that [FakeScheduler.schedule] returned was called. */
 			var isCancelled = false
 		}
+	}
+
+	private companion object {
+		const val SHORT_INTERVAL_WARNING = "You configured an interval smaller than 1h. This causes excessive amounts" +
+				" of data to be sent to the server. This interval applies until the first successful upload, then the" +
+				" interval increases to 1h."
+
+		const val INCREASE_MESSAGE = "Increased the coverage dump interval from 1 to 60 minutes."
 	}
 }

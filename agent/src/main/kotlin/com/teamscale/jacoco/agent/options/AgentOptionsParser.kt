@@ -413,9 +413,9 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 				AgentOptions.obfuscateAccessToken(configuration.profilerConfiguration!!.configurationOptions)
 			}"
 		)
-		isReadingProfilerConfiguration = true
-		readConfigFromString(options, configuration.profilerConfiguration!!.configurationOptions)
-		isReadingProfilerConfiguration = false
+		readAsSource(isProfilerConfiguration = true) {
+			readConfigFromString(options, configuration.profilerConfiguration!!.configurationOptions)
+		}
 	}
 
 	/**
@@ -443,11 +443,23 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 	) {
 		try {
 			val content = configFile.readText()
-			readConfigFromString(options, content)
+			// A config file is a local source, also when the profiler configuration names it.
+			readAsSource(isProfilerConfiguration = false) { readConfigFromString(options, content) }
 		} catch (e: FileNotFoundException) {
 			throw AgentOptionParseException("File ${configFile.absolutePath} given for option 'config-file' not found", e)
 		} catch (e: IOException) {
 			throw AgentOptionParseException("An error occurred while reading the config file ${configFile.absolutePath}", e)
+		}
+	}
+
+	/** Runs [read] with [isReadingProfilerConfiguration] set to [isProfilerConfiguration], then restores its value. */
+	private fun readAsSource(isProfilerConfiguration: Boolean, read: () -> Unit) {
+		val wasReadingProfilerConfiguration = isReadingProfilerConfiguration
+		isReadingProfilerConfiguration = isProfilerConfiguration
+		try {
+			read()
+		} finally {
+			isReadingProfilerConfiguration = wasReadingProfilerConfiguration
 		}
 	}
 
