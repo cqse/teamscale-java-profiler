@@ -18,7 +18,7 @@ class IntervalDumperTest {
 	@Test
 	fun schedulesDumpsAtConfiguredShortInterval() {
 		var dumpCount = 0
-		val dumper = IntervalDumper(1, isUploading = true, logger, scheduler) { dumpCount++ }
+		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) { dumpCount++ }
 
 		dumper.start()
 		scheduler.activeSchedules.single().action()
@@ -31,7 +31,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun warnsAtStartAboutShortUploadInterval() {
-		IntervalDumper(1, isUploading = true, logger, scheduler) {}.start()
+		IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}.start()
 
 		verify(logger).warn(
 			"You configured an interval smaller than 1h. This causes excessive amounts of data to be sent to the" +
@@ -41,7 +41,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun logsLongIntervalAtStartWithoutWarning() {
-		IntervalDumper(480, isUploading = true, logger, scheduler) {}.start()
+		IntervalDumper(480, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}.start()
 
 		verify(logger).info("Dumping every 480 minutes.")
 		verify(logger, never()).warn(any<String>())
@@ -49,7 +49,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun reschedulesEveryHourAfterFirstSuccessfulUpload() {
-		val dumper = IntervalDumper(1, isUploading = true, logger, scheduler) {}
+		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}
 		dumper.start()
 
 		dumper.recordSuccessfulUpload()
@@ -61,8 +61,23 @@ class IntervalDumperTest {
 	}
 
 	@Test
+	fun warnsThatTeamscaleStillShowsShortIntervalAfterIncrease() {
+		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = "my-config", logger, scheduler) {}
+		dumper.start()
+
+		dumper.recordSuccessfulUpload()
+
+		verify(logger).warn(
+			"Increased the coverage dump interval from 1 to 60 minutes. The profiler configuration my-config in" +
+					" Teamscale still sets interval=1. Set it to 60 or more there so that Teamscale shows the interval" +
+					" the agent uses."
+		)
+		verify(logger, never()).info("Increased the coverage dump interval from 1 to 60 minutes.")
+	}
+
+	@Test
 	fun keepsHourlyScheduleAfterLaterUploads() {
-		val dumper = IntervalDumper(1, isUploading = true, logger, scheduler) {}
+		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}
 		dumper.start()
 
 		dumper.recordSuccessfulUpload()
@@ -75,7 +90,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun keepsScheduleOfAgentThatOnlyWritesToLocalDisk() {
-		val dumper = IntervalDumper(1, isUploading = false, logger, scheduler) {}
+		val dumper = IntervalDumper(1, isUploading = false, profilerConfigurationId = null, logger, scheduler) {}
 		dumper.start()
 
 		dumper.recordSuccessfulUpload()
@@ -88,7 +103,7 @@ class IntervalDumperTest {
 
 	@Test
 	fun neitherReschedulesNorLogsIncreaseAfterStop() {
-		val dumper = IntervalDumper(1, isUploading = true, logger, scheduler) {}
+		val dumper = IntervalDumper(1, isUploading = true, profilerConfigurationId = null, logger, scheduler) {}
 		dumper.start()
 
 		dumper.stop()

@@ -11,6 +11,8 @@ class IntervalDumper(
 	private val configuredIntervalInMinutes: Int,
 	/** Whether the agent sends its coverage to a server, rather than only writing it to the local disk. */
 	isUploading: Boolean,
+	/** The ID of the profiler configuration in Teamscale that set the interval. Null if another source set it. */
+	private val profilerConfigurationId: String?,
 	private val logger: Logger,
 	private val scheduler: PeriodicScheduler,
 	private val dump: () -> Unit
@@ -45,10 +47,7 @@ class IntervalDumper(
 			return
 		}
 
-		logger.info(
-			"Increased the coverage dump interval from $configuredIntervalInMinutes" +
-					" to ${guard.dumpIntervalInMinutes} minutes."
-		)
+		logIncrease()
 		scheduleDumps()
 	}
 
@@ -57,6 +56,25 @@ class IntervalDumper(
 	fun stop() {
 		isStopped = true
 		scheduler.shutdown()
+	}
+
+	/**
+	 * Logs the increase at info level. Warns instead if a profiler configuration in Teamscale set the short interval,
+	 * because Teamscale keeps showing that interval. The agent never writes the profiler configuration.
+	 */
+	private fun logIncrease() {
+		val increase = "Increased the coverage dump interval from $configuredIntervalInMinutes" +
+				" to ${guard.dumpIntervalInMinutes} minutes."
+		if (profilerConfigurationId == null) {
+			logger.info(increase)
+			return
+		}
+
+		logger.warn(
+			"$increase The profiler configuration $profilerConfigurationId in Teamscale still sets" +
+					" interval=$configuredIntervalInMinutes. Set it to ${guard.dumpIntervalInMinutes} or more there" +
+					" so that Teamscale shows the interval the agent uses."
+		)
 	}
 
 	private fun scheduleDumps() {

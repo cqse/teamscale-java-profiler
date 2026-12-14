@@ -35,6 +35,7 @@ class Agent(options: AgentOptions, instrumentation: Instrumentation?) : AgentBas
 		IntervalDumper(
 			options.dumpIntervalInMinutes,
 			uploader !is LocalDiskUploader,
+			options.dumpIntervalProfilerConfigurationId,
 			logger,
 			TimerScheduler("Teamscale-Java-Profiler")
 		) { dumpReport() }
