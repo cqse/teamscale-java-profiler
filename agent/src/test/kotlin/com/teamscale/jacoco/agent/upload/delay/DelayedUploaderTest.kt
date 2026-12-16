@@ -1,14 +1,18 @@
 package com.teamscale.jacoco.agent.upload.delay
 
 import com.teamscale.jacoco.agent.util.InMemoryUploader
+import com.teamscale.jacoco.agent.util.StubUploader
 import com.teamscale.report.jacoco.CoverageFile
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.ZonedDateTime
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.stream.Collectors
@@ -95,6 +99,31 @@ class DelayedUploaderTest {
 		Assertions.assertThat(destination.uploadedFiles).contains(rootCoverageFile)
 		Assertions.assertThat(destination.uploadedFiles).doesNotContain(nestedCoverageFile)
 		Assertions.assertThat(Files.exists(nestedCoverageFilePath)).isTrue()
+	}
+
+	@Test
+	fun reportsNoUploadWhileCommitIsUnknown(@TempDir outputPath: Path) {
+		val coverageFile = CoverageFile(Files.createFile(outputPath.resolve("jacoco-1.xml")).toFile())
+		val store = DelayedUploader<String>(outputPath) { _ -> InMemoryUploader() }
+
+		Assertions.assertThat(store.upload(coverageFile))
+			.`as`("Caching coverage until the commit is known should not count as an upload")
+			.isFalse()
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = [true, false])
+	fun reportsResultOfWrappedUploaderOnceCommitIsKnown(hasWrappedUploaderUploaded: Boolean, @TempDir outputPath: Path) {
+		val coverageFile = CoverageFile(Files.createFile(outputPath.resolve("jacoco-1.xml")).toFile())
+		val store = DelayedUploader<String>(outputPath, Executor { it.run() }) { _ ->
+			StubUploader(hasWrappedUploaderUploaded)
+		}
+
+		store.setCommitAndTriggerAsynchronousUpload("a2afb54566aaa")
+
+		Assertions.assertThat(store.upload(coverageFile))
+			.`as`("Once the commit is known, the delayed uploader should report what the wrapped uploader reports")
+			.isEqualTo(hasWrappedUploaderUploaded)
 	}
 }
 

@@ -5,6 +5,8 @@ We use [semantic versioning](http://semver.org/):
 - PATCH version when you make backwards compatible bug fixes.
 
 # Next version
+- [feature] _agent_: An `interval` below 60 minutes now applies only until the first successful upload. After that, the agent dumps every 60 minutes, so a forgotten test value no longer floods Teamscale with uploads. The agent warns about a short interval at startup and logs the increase. If a profiler configuration in Teamscale set the short interval, the agent warns that Teamscale still shows it. An agent that only writes to the local disk keeps its interval.
+- [feature] _agent_: The agent logs when a profiler configuration in Teamscale overrides its own `interval`.
 
 # 41.0.0
 - [breaking] _agent_, _report-generator_, _teamscale-client_, _tia-client_: The minimum required Java version is now Java 11. For the agent, this is the Java version of the profiled application.

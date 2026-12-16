@@ -8,6 +8,7 @@ import com.teamscale.jacoco.agent.options.AgentOptions.EUploadMethod
 import com.teamscale.jacoco.agent.upload.artifactory.ArtifactoryConfig
 import com.teamscale.jacoco.agent.util.TestUtils.cleanAgentCoverageDirectory
 import com.teamscale.report.util.CommandLineLogger
+import com.teamscale.report.util.ILogger
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.assertj.core.api.Assertions
@@ -15,15 +16,22 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import java.io.IOException
 import java.nio.file.Path
 import java.nio.file.Paths
+import kotlin.io.path.writeText
 import java.util.*
 
 /** Tests parsing of the agent's command line options.  */
 class AgentOptionsParserTest {
 	private var teamscaleCredentials: TeamscaleCredentials? = null
 	private var configFile: Path? = null
+	private val logger = mock<ILogger>()
 
 	/** The mock server to run requests against.  */
 	protected var mockWebServer: MockWebServer? = null
@@ -120,12 +128,7 @@ class AgentOptionsParserTest {
 	@Test
 	@Throws(Exception::class)
 	fun environmentConfigIdOverridesCommandLineOptions() {
-		val registration = ProfilerRegistration()
-		registration.profilerId = UUID.randomUUID().toString()
-		registration.profilerConfiguration = ProfilerConfiguration()
-		registration.profilerConfiguration!!.configurationId = "my-config"
-		registration.profilerConfiguration!!.configurationOptions = "teamscale-partition=foo"
-		mockWebServer!!.enqueue(MockResponse().setBody(registration.serializeToJson()))
+		enqueueProfilerConfiguration("teamscale-partition=foo")
 		val parser = AgentOptionsParser(
 			CommandLineLogger(), "my-config",
 			null, teamscaleCredentials, null
@@ -150,12 +153,7 @@ class AgentOptionsParserTest {
 	@Test
 	@Throws(Exception::class)
 	fun environmentConfigFileOverridesConfigId() {
-		val registration = ProfilerRegistration()
-		registration.profilerId = UUID.randomUUID().toString()
-		registration.profilerConfiguration = ProfilerConfiguration()
-		registration.profilerConfiguration!!.configurationId = "my-config"
-		registration.profilerConfiguration!!.configurationOptions = "teamscale-partition=from-config-id"
-		mockWebServer!!.enqueue(MockResponse().setBody(registration.serializeToJson()))
+		enqueueProfilerConfiguration("teamscale-partition=from-config-id")
 		val parser = AgentOptionsParser(
 			CommandLineLogger(), "my-config", configFile.toString(),
 			teamscaleCredentials, null
@@ -163,6 +161,83 @@ class AgentOptionsParserTest {
 		val options = parseAndThrow(parser, "teamscale-partition=from-command-line")
 
 		Assertions.assertThat(options.teamscaleServer.partition).isEqualTo("from-config-file")
+	}
+
+	@Test
+	fun logsWhenProfilerConfigurationOverridesInterval() {
+		val options = parseWithProfilerConfiguration("interval=1", "interval=5")
+
+		Assertions.assertThat(options.dumpIntervalInMinutes)
+			.`as`("The interval of the profiler configuration should apply")
+			.isEqualTo(1)
+		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
+			.`as`("The options should remember which profiler configuration set the interval")
+			.isEqualTo("my-config")
+		verify(logger).info(
+			"The profiler configuration my-config in Teamscale sets interval=1." +
+					" This overrides the agent's own interval of 5 minutes."
+		)
+	}
+
+	@Test
+	fun logsWhenProfilerConfigurationOverridesDefaultInterval() {
+		parseWithProfilerConfiguration("interval=1", "")
+
+		verify(logger).info(
+			"The profiler configuration my-config in Teamscale sets interval=1." +
+					" This overrides the agent's own interval of 480 minutes."
+		)
+	}
+
+	@Test
+	fun logsNoOverrideWhenProfilerConfigurationSetsSameInterval() {
+		val options = parseWithProfilerConfiguration("interval=5", "interval=5")
+
+		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
+			.`as`("The profiler configuration should still count as the source of the interval")
+			.isEqualTo("my-config")
+		verifyNoIntervalOverrideLogged()
+	}
+
+	@Test
+	fun attributesNoIntervalToProfilerConfigurationThatSetsNone() {
+		val options = parseWithProfilerConfiguration("teamscale-partition=foo", "interval=5")
+
+		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
+			.`as`("An interval from the command line should not be attributed to the profiler configuration")
+			.isNull()
+		verifyNoIntervalOverrideLogged()
+	}
+
+	@Test
+	fun environmentConfigFileOwnsIntervalOverProfilerConfiguration(@TempDir tempDir: Path) {
+		val configFileWithInterval = tempDir.resolve("agent.properties")
+		configFileWithInterval.writeText("interval=2")
+
+		val options = parseWithProfilerConfiguration("interval=1", "interval=5", configFileWithInterval)
+
+		Assertions.assertThat(options.dumpIntervalInMinutes)
+			.`as`("The config file from the environment should override the profiler configuration")
+			.isEqualTo(2)
+		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
+			.`as`("An interval from the config file should not be attributed to the profiler configuration")
+			.isNull()
+		verifyNoIntervalOverrideLogged()
+	}
+
+	@Test
+	fun attributesNoIntervalToConfigFileThatProfilerConfigurationNames(@TempDir tempDir: Path) {
+		val configFileWithInterval = tempDir.resolve("agent.properties")
+		configFileWithInterval.writeText("interval=2")
+
+		val options = parseWithProfilerConfiguration("config-file=$configFileWithInterval", "interval=5")
+
+		Assertions.assertThat(options.dumpIntervalInMinutes)
+			.`as`("The interval of the config file that the profiler configuration names should apply")
+			.isEqualTo(2)
+		Assertions.assertThat(options.dumpIntervalProfilerConfigurationId)
+			.`as`("An interval from a local config file should not be attributed to the profiler configuration")
+			.isNull()
 	}
 
 	@Test
@@ -374,6 +449,36 @@ class AgentOptionsParserTest {
 				"teamscale-project=p,teamscale-partition=p,teamscale-user=user2"
 			).teamscaleServer.userName
 		).isEqualTo("user2")
+	}
+
+	private fun verifyNoIntervalOverrideLogged() {
+		verify(logger, never()).info(argThat { contains("overrides the agent's own interval") })
+	}
+
+	/**
+	 * Parses [commandLine] with the profiler configuration my-config, which holds [configurationOptions], and with
+	 * [environmentConfigFile] as the config file from the environment.
+	 */
+	private fun parseWithProfilerConfiguration(
+		configurationOptions: String,
+		commandLine: String,
+		environmentConfigFile: Path? = null
+	): AgentOptions {
+		enqueueProfilerConfiguration(configurationOptions)
+		val parser = AgentOptionsParser(
+			logger, "my-config", environmentConfigFile?.toString(), teamscaleCredentials, null
+		)
+		return parseAndThrow(parser, commandLine)
+	}
+
+	/** Lets the mock server answer the next registration with the profiler configuration my-config. */
+	private fun enqueueProfilerConfiguration(configurationOptions: String) {
+		val registration = ProfilerRegistration()
+		registration.profilerId = UUID.randomUUID().toString()
+		registration.profilerConfiguration = ProfilerConfiguration()
+		registration.profilerConfiguration!!.configurationId = "my-config"
+		registration.profilerConfiguration!!.configurationOptions = configurationOptions
+		mockWebServer!!.enqueue(MockResponse().setBody(registration.serializeToJson()))
 	}
 
 	@Throws(Exception::class)

@@ -39,6 +39,9 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 	private val teamscaleConfig = TeamscaleConfig(logger, filePatternResolver)
 	private val collectedErrors = mutableListOf<Exception>()
 
+	/** Whether the parser reads the options of the profiler configuration in Teamscale right now. */
+	private var isReadingProfilerConfiguration = false
+
 	/**
 	 * Throw the first collected exception, if present.
 	 */
@@ -80,8 +83,10 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 		// might need them to connect to Teamscale
 		putTeamscaleProxyOptionsIntoSystemProperties(options)
 
+		val ownDumpIntervalInMinutes = options.dumpIntervalInMinutes
 		handleConfigId(options)
 		handleConfigFile(options)
+		logDumpIntervalOverride(options, ownDumpIntervalInMinutes)
 
 		val validator = options.validator
 		if (!validator.isValid) {
@@ -89,6 +94,23 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 		}
 
 		return options
+	}
+
+	/**
+	 * Logs at info level that the profiler configuration in Teamscale replaced the agent's own interval. Logs nothing
+	 * if it set the same interval, or if a later source set the interval again.
+	 */
+	private fun logDumpIntervalOverride(options: AgentOptions, ownDumpIntervalInMinutes: Int) {
+		val profilerConfigurationId = options.dumpIntervalProfilerConfigurationId ?: return
+		if (ownDumpIntervalInMinutes == options.dumpIntervalInMinutes) {
+			return
+		}
+
+		logger.info(
+			"The profiler configuration $profilerConfigurationId in Teamscale sets" +
+					" interval=${options.dumpIntervalInMinutes}. This overrides the agent's own interval of" +
+					" $ownDumpIntervalInMinutes minutes."
+		)
 	}
 
 	private fun presetCredentialOptions(options: AgentOptions) {
@@ -245,6 +267,7 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 			}
 			"interval" -> {
 				options.dumpIntervalInMinutes = parseInt(key, value)
+				options.isDumpIntervalFromProfilerConfiguration = isReadingProfilerConfiguration
 				return true
 			}
 			"validate-ssl" -> {
@@ -390,7 +413,9 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 				AgentOptions.obfuscateAccessToken(configuration.profilerConfiguration!!.configurationOptions)
 			}"
 		)
-		readConfigFromString(options, configuration.profilerConfiguration!!.configurationOptions)
+		readAsSource(isProfilerConfiguration = true) {
+			readConfigFromString(options, configuration.profilerConfiguration!!.configurationOptions)
+		}
 	}
 
 	/**
@@ -418,11 +443,23 @@ class AgentOptionsParser @VisibleForTesting internal constructor(
 	) {
 		try {
 			val content = configFile.readText()
-			readConfigFromString(options, content)
+			// A config file is a local source, also when the profiler configuration names it.
+			readAsSource(isProfilerConfiguration = false) { readConfigFromString(options, content) }
 		} catch (e: FileNotFoundException) {
 			throw AgentOptionParseException("File ${configFile.absolutePath} given for option 'config-file' not found", e)
 		} catch (e: IOException) {
 			throw AgentOptionParseException("An error occurred while reading the config file ${configFile.absolutePath}", e)
+		}
+	}
+
+	/** Runs [read] with [isReadingProfilerConfiguration] set to [isProfilerConfiguration], then restores its value. */
+	private fun readAsSource(isProfilerConfiguration: Boolean, read: () -> Unit) {
+		val wasReadingProfilerConfiguration = isReadingProfilerConfiguration
+		isReadingProfilerConfiguration = isProfilerConfiguration
+		try {
+			read()
+		} finally {
+			isReadingProfilerConfiguration = wasReadingProfilerConfiguration
 		}
 	}
 
